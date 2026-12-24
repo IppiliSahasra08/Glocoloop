@@ -31,6 +31,46 @@ def verify_claim(
             "claim_id": claim.claim_id
         }
 
+    EXPECTED_UNITS = {
+        "mean_glucose": "mg/dL",
+        "median_glucose": "mg/dL",
+        "std_deviation": "mg/dL",
+        "minimum": "mg/dL",
+        "maximum": "mg/dL",
+        "time_in_range_pct": "percentage",
+        "below_range_pct": "percentage",
+        "above_range_pct": "percentage",
+        "total_readings": "count"
+    }
+
+    UNIT_ALIASES = {
+        "percent": "percentage",
+        "%": "percentage",
+        "mg/dl": "mg/dL",
+        "readings": "count"
+    }
+
+    received_unit = UNIT_ALIASES.get(
+        claim.unit.strip().lower(),
+        claim.unit.strip()
+    )
+
+    expected_unit = EXPECTED_UNITS[claim.metric]
+
+    if received_unit.lower() != expected_unit.lower():
+        return {
+            "claim_id": claim.claim_id,
+            "status": "rejected",
+            "verified": False,
+            "metric": claim.metric,
+            "claimed_value": claim.claimed_value,
+            "recomputed_value": None,
+            "reason": (
+                f"Incorrect unit. Expected {expected_unit}, "
+                f"received {claim.unit}."
+            )
+        }
+
     # 2. Apply the requested time window
     df["timestamp"] = pd.to_datetime(df["timestamp"])
 
@@ -87,10 +127,22 @@ def verify_claim(
 
     numerical_match = difference <= tolerance
 
-    # 5. Independently verify the comparison, if supplied
+    # 5. Independently verify the comparison
     comparison_valid = True
 
-    if claim.comparison is not None:
+    # TIR claims must include an explicit reference comparison.
+    if claim.metric == "time_in_range_pct":
+
+        if (
+            claim.comparison is None
+            or claim.reference_value is None
+        ):
+            comparison_valid = False
+
+        elif abs(claim.reference_value - 70.0) > tolerance:
+            comparison_valid = False
+
+    if comparison_valid and claim.comparison is not None:
 
         if claim.reference_value is None:
             comparison_valid = False
