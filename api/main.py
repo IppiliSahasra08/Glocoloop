@@ -1,31 +1,33 @@
 
 import sys
+import logging
 from pathlib import Path
-#.\.venv\Scripts\Activate.ps1
-BASE_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BASE_DIR))
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR))
 
 from analytics.glucose_metrics import (
     get_glucose_data,
     calculate_metrics
 )
-
 from agent.glucoloop_graph import glucoloop_graph
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="GlucoLoop API",
-    description="AI-powered synthetic glucose monitoring prototype",
-    version="1.0.0"
+    description="Verifiable AI-powered synthetic glucose monitoring prototype",
+    version="1.1.0"
 )
 
 
 class AskRequest(BaseModel):
-    patient_id: str
-    question: str
+    patient_id: str = Field(min_length=1)
+    question: str = Field(min_length=3, max_length=1000)
 
 
 @app.get("/")
@@ -55,7 +57,6 @@ def patient_metrics(patient_id: str):
 
         metrics = calculate_metrics(df)
 
-        # Convert NumPy numeric types to JSON-compatible types.
         metrics = {
             key: (
                 value.item()
@@ -73,10 +74,11 @@ def patient_metrics(patient_id: str):
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+        logger.exception("Failed to retrieve patient metrics")
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail="Unable to retrieve patient metrics."
         )
 
 
@@ -90,14 +92,19 @@ def ask_question(request: AskRequest):
         })
 
         return {
-            "patient_id": result["patient_id"],
-            "question": result["question"],
-            "insight": result["insight"],
-            "validation": result["validation"],
-            "sources": result["sources"]
+            "patient_id": result.get("patient_id"),
+            "question": result.get("question"),
+            "insight": result.get("insight"),
+            "claim_audit": result.get("claim_audit", {}),
+            "validation": result.get("validation", {}),
+            "sources": result.get("sources", []),
+            "required_metrics": result.get("required_metrics", []),
+            "claims_complete": result.get("claims_complete", False),
+            "missing_metrics": result.get("missing_metrics", [])
         }
 
     except Exception:
+        logger.exception("Failed to process GlucoLoop question")
         raise HTTPException(
             status_code=500,
             detail="Unable to process the request."

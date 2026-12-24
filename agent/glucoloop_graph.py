@@ -43,6 +43,7 @@ class GlucoLoopState(TypedDict, total=False):
     metrics: dict
     data_status: str
     required_metrics: list[str]
+    metric_selection_status: str
     retrieved_docs: list
     sources: list
 
@@ -479,7 +480,10 @@ def select_metrics(state: GlucoLoopState):
     required = select_required_metrics(state["question"])
 
     return {
-        "required_metrics": required
+        "required_metrics": required,
+        "metric_selection_status": (
+            "available" if required else "unsupported"
+        )
     }
 
 
